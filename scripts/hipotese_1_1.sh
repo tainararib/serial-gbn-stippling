@@ -5,30 +5,37 @@
 #
 # O que o script faz:
 #   1. Compila (make)
-#   2. Gera UM conjunto inicial de pontos e o reutiliza para todos os K (-l).
-#      Assim a única diferença entre as execuções é o K. (Com -I 0 ou -I 1 cada
-#      execução sortearia um ponto de partida diferente.)
+#   2. Gera UM conjunto inicial de pontos (ou reaproveita um, com INICIAL) e o usa
+#      em todos os K (-l). Assim a única diferença entre as execuções é o K.
+#      (Com -I 0 ou -I 1 cada execução sortearia um ponto de partida diferente.)
 #   3. Roda o algoritmo para cada K, um K por vez, gravando com -R o estado exato
 #      das iterações que aparecem no vídeo (gravar não altera o resultado).
 #   4. Monta um GIF com os K lado a lado, em linhas de COLUNAS painéis; cada
 #      quadro mostra todos os K na mesma iteração.
 #   5. Gera tabelas (CSV) de convergência e imprime um resumo.
+#   6. (opcional, com COMPARAR) Monta imagens comparando este experimento com
+#      outro, nas mesmas iterações.
 #
-# Uso, a partir da raiz do repositório (branch topic/k-multi):
+# Uso, a partir da raiz do repositório:
 #   bash scripts/hipotese_1_1.sh
 # Qualquer parâmetro da configuração pode ser trocado na chamada, por exemplo:
 #   N=2000 KS="1 2 3 5" bash scripts/hipotese_1_1.sh
+# Kernels normalizados (-n), partindo dos mesmos pontos de um experimento anterior
+# e comparando com ele:
+#   NORMALIZAR=1 INICIAL=results/h11/inicial.txt COMPARAR=results/h11 bash scripts/hipotese_1_1.sh
 #
-# Saída em results/h11/ (ignorada pelo git):
+# Saída em results/h11/ (ou results/h11_norm/ com NORMALIZAR=1; ignoradas pelo git):
 #   hipotese_1_1.gif     vídeo lado a lado
 #   resumo.txt           tabela-resumo (a mesma impressa no final)
-#   K<k>_passos.csv      por iteração: maior deslocamento de um ponto (px), etc.
+#   K<k>_passos.csv      por iteração: maior deslocamento de um ponto (px), etc.,
+#                        e o fator de normalização dos kernels (kscale, com -n)
 #   K<k>_distancia.csv   por quadro gravado: distância média de cada ponto até a
 #                        posição final dele (px) e % de pontos a mais de 0,5 px
 #   K<k>_final.png/.txt  resultado final de cada K
 #   K<k>.log             saída completa do programa
 #   frames/K<k>/         um .png por iteração gravada (os .txt são apagados depois
 #                        das medidas, porque ocupam ~400 KB cada)
+#   comparacao_<i>.png   (com COMPARAR) o outro experimento em cima, este embaixo
 # =============================================================================
 set -euo pipefail
 
@@ -41,6 +48,10 @@ ITERACOES=${ITERACOES:-500}        # número de iterações
 KS=${KS:-"1 2 3 7 11 19"}          # valores de K, na ordem em que aparecem no vídeo
 INIT=${INIT:-0}                    # ponto de partida: 0 aleatório, 1 aleatório ponderado
                                    # (padrão do artigo), 2 método 2048 (determinístico)
+INICIAL=${INICIAL:-}               # arquivo de pontos iniciais já existente (ex.:
+                                   # results/h11/inicial.txt); se dado, INIT e N são
+                                   # ignorados e N vem do arquivo
+NORMALIZAR=${NORMALIZAR:-0}        # 1 = mantém os kernels no tamanho típico do K=1 (-n)
 MULTITHREAD=${MULTITHREAD:-0}      # 0 = serial (o algoritmo do artigo)
                                    # 1 = modo paralelo (-P), com todos os núcleos.
                                    #     Atenção: o -P muda o algoritmo (todos os pontos
@@ -52,7 +63,10 @@ DURACAO_MAX=${DURACAO_MAX:-30}     # duração máxima do GIF, em segundos. As i
 FPS_MAX=${FPS_MAX:-20}             # limite de quadros por segundo; acima disso, o vídeo
                                    # mostra uma iteração a cada PASSO (ver abaixo)
 COLUNAS=${COLUNAS:-3}              # painéis por linha no vídeo
-SAIDA=${SAIDA:-results/h11}
+COMPARAR=${COMPARAR:-}             # pasta de outro experimento com os mesmos K e
+                                   # iterações (ex.: results/h11), para comparar
+ITERACOES_COMPARACAO=${ITERACOES_COMPARACAO:-"10 50 100 200 $ITERACOES"}
+if [ "$NORMALIZAR" = 1 ]; then SAIDA=${SAIDA:-results/h11_norm}; else SAIDA=${SAIDA:-results/h11}; fi
 
 # -----------------------------------------------------------------------------
 # Ambiente
@@ -67,7 +81,11 @@ if command -v magick >/dev/null 2>&1; then IM=magick; else IM=convert; fi
 BIN=./build/agbn-serial
 
 if [ ! -f "$IMG" ]; then
-    echo "Erro: imagem $IMG não encontrada. Você está na branch topic/k-multi?" >&2
+    echo "Erro: imagem $IMG não encontrada. Você está na branch certa (topic/k-multi ou topic/k-norm)?" >&2
+    exit 1
+fi
+if [ -n "$INICIAL" ] && [ ! -f "$INICIAL" ]; then
+    echo "Erro: arquivo de pontos iniciais $INICIAL não encontrado." >&2
     exit 1
 fi
 
@@ -83,13 +101,25 @@ else
     if (( compilar )); then mingw32-make --no-print-directory build/agbn-serial; fi
 fi
 
-# O executável precisa das opções -K e -R (o código original, na main, não tem)
+# O executável precisa das opções -K e -R (o código original, na main, não tem),
+# e da -n para NORMALIZAR=1 (só na branch topic/k-norm)
 uso=$("$BIN" 2>&1 || true)
 case "$uso" in
     *"-K <k>"*"-R <n>"*) ;;
-    *) echo "Erro: $BIN não tem as opções -K e -R. Compile o código atual da branch topic/k-multi." >&2
+    *) echo "Erro: $BIN não tem as opções -K e -R. Compile o código da branch topic/k-multi ou topic/k-norm." >&2
        exit 1 ;;
 esac
+NORM=""
+NORM_TXT="não"
+if [ "$NORMALIZAR" = 1 ]; then
+    case "$uso" in
+        *" -n "*) ;;
+        *) echo "Erro: $BIN não tem a opção -n (normalização). Use a branch topic/k-norm." >&2
+           exit 1 ;;
+    esac
+    NORM="-n"
+    NORM_TXT="sim (-n)"
+fi
 
 PARALELO=""
 MODO="desativado (serial)"
@@ -118,10 +148,18 @@ rm -rf "$SAIDA/frames" "$SAIDA/video"
 mkdir -p "$SAIDA/video"
 
 # -----------------------------------------------------------------------------
-# 1. Ponto de partida comum (0 iterações = só a inicialização)
+# 1. Ponto de partida comum
 # -----------------------------------------------------------------------------
-echo ">> Gerando o conjunto inicial ($N pontos, -I $INIT)"
-"$BIN" -I "$INIT" -F 0 "$IMG" "$N" 0 "$SAIDA/inicial.txt" 2> "$SAIDA/inicial.log"
+if [ -n "$INICIAL" ]; then
+    echo ">> Usando o conjunto inicial $INICIAL"
+    if [ ! "$INICIAL" -ef "$SAIDA/inicial.txt" ]; then cp "$INICIAL" "$SAIDA/inicial.txt"; fi
+    N=$(head -1 "$SAIDA/inicial.txt" | tr -d ' \r')
+    ORIGEM="pontos iniciais de $INICIAL"
+else
+    echo ">> Gerando o conjunto inicial ($N pontos, -I $INIT)"
+    "$BIN" -I "$INIT" -F 0 "$IMG" "$N" 0 "$SAIDA/inicial.txt" 2> "$SAIDA/inicial.log"   # 0 iterações = só a inicialização
+    ORIGEM="-I $INIT"
+fi
 
 # -----------------------------------------------------------------------------
 # 2. Uma execução por K, todas partindo de inicial.txt, um K por vez.
@@ -129,10 +167,10 @@ echo ">> Gerando o conjunto inicial ($N pontos, -I $INIT)"
 # -----------------------------------------------------------------------------
 declare -A IDX                                       # iterações com quadro gravado, por K
 for K in $KS; do
-    echo ">> Rodando K = $K ($ITERACOES iterações, multithreading $MODO, gravando a cada $PASSO)"
+    echo ">> Rodando K = $K ($ITERACOES iterações, multithreading $MODO, normalização $NORM_TXT, gravando a cada $PASSO)"
     d="$SAIDA/frames/K$K"
     mkdir -p "$d"
-    "$BIN" -K "$K" $PARALELO $OPCOES -l "$SAIDA/inicial.txt" -o -R "$PASSO" -F 5 -f "$d/f_" \
+    "$BIN" -K "$K" $NORM $PARALELO $OPCOES -l "$SAIDA/inicial.txt" -o -R "$PASSO" -F 5 -f "$d/f_" \
         "$IMG" "$N" "$ITERACOES" "$SAIDA/K${K}_final.png" "$SAIDA/K${K}_final.txt" \
         2> "$SAIDA/K$K.log"
 
@@ -142,11 +180,12 @@ for K in $KS; do
     [ -e "$d/$ult.txt" ] || cp "$SAIDA/K${K}_final.txt" "$d/$ult.txt"
     IDX[$K]=$(ls "$d" | sed -n 's/^f_0*\([0-9][0-9]*\)\.png$/\1/p' | sort -n | tr '\n' ' ')
 
-    # Por iteração; "iteracao" = estado depois de i iterações (igual aos quadros)
+    # Por iteração; "iteracao" = estado depois de i iterações (igual aos quadros).
+    # kscale só aparece com -n.
     tr '\r' '\n' < "$SAIDA/K$K.log" \
-    | sed -n 's/^Itrtn \([0-9]*\): stepMax = \([^,]*\), #clamped = *\([0-9]*\), gradLenAvg\/Max = \([^/]*\)\/\([^,]*\).*/\1,\2,\3,\4,\5/p' \
-    | awk -F, 'BEGIN { print "iteracao,passo_max_px,pontos_limitados,grad_medio,grad_max" }
-               { printf "%d,%s,%s,%s,%s\n", $1 + 1, $2, $3, $4, $5 }' > "$SAIDA/K${K}_passos.csv"
+    | sed -n 's/^Itrtn \([0-9]*\): stepMax = \([^,]*\), #clamped = *\([0-9]*\), gradLenAvg\/Max = \([^/]*\)\/\([^,]*\)\(, kScale = \([^,]*\)\)\{0,1\}.*/\1,\2,\3,\4,\5,\7/p' \
+    | awk -F, 'BEGIN { print "iteracao,passo_max_px,pontos_limitados,grad_medio,grad_max,kscale" }
+               { printf "%d,%s,%s,%s,%s,%s\n", $1 + 1, $2, $3, $4, $5, $6 }' > "$SAIDA/K${K}_passos.csv"
 
     # Distância de cada ponto até a posição final dele, em cada quadro gravado
     {
@@ -167,6 +206,12 @@ done
 # -----------------------------------------------------------------------------
 # 3. Vídeo
 # -----------------------------------------------------------------------------
+# Painel do K $1 a partir do arquivo $2: rótulo em cima e uma borda branca
+painel() {
+    printf '%s\0' '(' "$2" -background white -gravity north -splice 0x34 -pointsize 22 \
+        -fill black -annotate +0+6 "K = $1" -bordercolor white -border 6 ')'
+}
+
 # Quadro do K $1 na iteração $2: o gravado naquela iteração (exato). Se faltar
 # (execução interrompida, por exemplo), usa o último anterior.
 quadro_ate() {
@@ -184,9 +229,7 @@ compor() {
     local it=$1 saida=$2 n=0 K args=( '(' )
     for K in $KS; do
         if (( n > 0 && n % COLUNAS == 0 )); then args+=( +append ')' '(' ); fi
-        args+=( '(' "$(quadro_ate "$K" "$it")" -background white -gravity north
-                -splice 0x34 -pointsize 22 -fill black -annotate +0+6 "K = $K"
-                -bordercolor white -border 6 ')' )
+        mapfile -t -d '' -O "${#args[@]}" args < <(painel "$K" "$(quadro_ate "$K" "$it")")
         n=$((n + 1))
     done
     args+=( +append ')' )
@@ -230,16 +273,20 @@ dist_abaixo() {
     awk -F, -v t="$2" 'NR > 1 && $2 < t { print $1; achou = 1; exit }
                        END { if (!achou) print "-" }' "$SAIDA/K${1}_distancia.csv"
 }
+# Fator de normalização dos kernels na última iteração ("-" sem -n)
+kscale_final() {
+    awk -F, 'NR > 1 { k = $6 } END { print (k == "" ? "-" : sprintf("%.2f", k)) }' "$SAIDA/K${1}_passos.csv"
+}
 {
-    echo "Imagem $IMG, $N pontos, $ITERACOES iterações, -I $INIT, multithreading $MODO, opções extras: '${OPCOES}'"
+    echo "Imagem $IMG, $N pontos, $ITERACOES iterações, $ORIGEM, multithreading $MODO, normalização dos kernels: $NORM_TXT, opções extras: '${OPCOES}'"
     echo
     echo "Iteração em que a distância média dos pontos até a posição final (iteração $ITERACOES) fica abaixo de:"
     echo "('-' = não chegou lá)"
-    printf '%4s | %9s | %8s | %8s | %8s\n' K "tempo (s)" "< 2 px" "< 1 px" "< 0,5 px"
+    printf '%4s | %9s | %8s | %8s | %8s | %12s\n' K "tempo (s)" "< 2 px" "< 1 px" "< 0,5 px" "kScale final"
     for K in $KS; do
         t=$(grep -o 'Total time = [0-9.]*' "$SAIDA/K$K.log" | grep -o '[0-9.]*$')
-        printf '%4s | %9.1f | %8s | %8s | %8s\n' "$K" "$t" \
-            "$(dist_abaixo "$K" 2)" "$(dist_abaixo "$K" 1)" "$(dist_abaixo "$K" 0.5)"
+        printf '%4s | %9.1f | %8s | %8s | %8s | %12s\n' "$K" "$t" \
+            "$(dist_abaixo "$K" 2)" "$(dist_abaixo "$K" 1)" "$(dist_abaixo "$K" 0.5)" "$(kscale_final "$K")"
     done
     echo
     echo "(o tempo inclui a gravação de um quadro .png e .txt a cada $PASSO iteração(ões))"
@@ -248,3 +295,33 @@ echo
 awk -v q="$q" -v a="$ATRASO" -v s="$SAIDA" -v e="$exatos" -v p="$PASSO" \
     'BEGIN { printf "Vídeo: %s/hipotese_1_1.gif (%d quadros, uma iteração a cada %d, %.2f s por quadro, %.1f s no total)\n", s, q, p, a / 100, q * a / 100
              printf "Quadros com o estado exato da iteração indicada: %d de %d\n", e, q }'
+
+# -----------------------------------------------------------------------------
+# 5. Comparação com outro experimento (opcional): o outro em cima, este embaixo
+# -----------------------------------------------------------------------------
+if [ -n "$COMPARAR" ]; then
+    echo
+    for it in $ITERACOES_COMPARACAO; do
+        if (( it > ITERACOES )); then continue; fi
+        args=()
+        falta=""
+        for dir in "$COMPARAR" "$SAIDA"; do
+            args+=( '(' )
+            for K in $KS; do
+                printf -v f '%s/frames/K%s/f_%08d.png' "$dir" "$K" "$it"
+                if [ ! -e "$f" ]; then falta="$f"; fi
+                mapfile -t -d '' -O "${#args[@]}" args < <(painel "$K" "$f")
+            done
+            args+=( +append -background white -gravity north -splice 0x40 -pointsize 26
+                    -fill black -annotate +0+8 "$dir" ')' )
+        done
+        printf -v saida_c '%s/comparacao_%04d.png' "$SAIDA" "$it"
+        if [ -n "$falta" ]; then
+            echo "Comparação da iteração $it pulada: falta $falta"
+            continue
+        fi
+        $IM "${args[@]}" -background white -append +repage -gravity north -splice 0x50 \
+            -pointsize 32 -fill black -annotate +0+8 "Iteração $it" "$saida_c"
+        echo "Comparação: $saida_c"
+    done
+fi
