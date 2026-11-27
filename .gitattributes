@@ -1,0 +1,3 @@
+# Scripts de shell sempre com LF: no Windows (core.autocrlf=true) eles viriam com
+# CRLF, e o bash falha com "$'\r': command not found"
+*.sh text eol=lf

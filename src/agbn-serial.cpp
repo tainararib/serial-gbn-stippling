@@ -57,6 +57,7 @@ bool transparent = true;
 Float power = 1;
 int kNeighbors = 2;                                                             // K: number of nearest points used to shape each kernel; 1 = original paper
 bool kMeanOfSquares = false;                                                    // false: (mean of K distances)^2; true: mean of K squared distances
+int recordEvery = 0;                                                            // -R: record a frame every n iterations (exact states); 0 = only when a point moved more than one output pixel
 
 // =============================================================================
 // Utils
@@ -202,7 +203,7 @@ GBNAdaptive::GBNAdaptive(
 // -----------------------------------------------------------------------------
 
 GBNAdaptive::GBNAdaptive(char *txtFileName, Image img)
-: bmp(img.pixels), w(img.w), h(img.h) {
+: bmp(img.pixels), w(img.w), h(img.h), initMode(-1) {                          // initMode -1: points loaded from a file (-l)
     std::fstream file(txtFileName);
     file >> N;
     init();                                                                     // Now that N is known
@@ -568,7 +569,10 @@ void GBNAdaptive::optimize(int iterations) {
                 ", Frame %5d: accum max displacement = %19.17f in %4d iterations",
                 frameIndex, dmax / outputResolution, accumIterations
             );
-            if (dmax > outputResolution) {
+            bool due = recordEvery > 0
+                ? (itrt + 1) % recordEvery == 0                                 // Fixed interval (-R): the exact state of that iteration
+                : dmax > outputResolution;                                      // Default: only when some point moved more than one output pixel
+            if (due) {
                 snapshot(itrt + 1);
                 pRef = p;
                 accumIterations = 0;                                                // Reset iterations counter
@@ -640,7 +644,8 @@ std::string GBNAdaptive::getParameters() {
         "parallel mode = %s, "
         "scanning order = %s, "
         "K nearest = %d (%s), "
-        "threads = %d, ",
+        "threads = %d, "
+        "record every = %d, ",
         sigma * 2 * sqrt(unitAreaInv),
         sigmaPixel,
         timeStep,                                                               // * unitArea / (4 * sigma * sigma),
@@ -653,7 +658,8 @@ std::string GBNAdaptive::getParameters() {
         randomOrder ? "random" : "fixed",
         kNeighbors,
         kMeanOfSquares ? "mean of squares" : "mean distance",
-        threads
+        threads,
+        recordEvery
     );
     return buffer;
 }
@@ -824,6 +830,8 @@ const char *USAGE_MESSAGE =
                        "points; default 2; 1 is the original paper\n"
 " -e                    With -K: average squared distances instead of "
                        "distances\n"
+" -R <n>                Record a frame every n iterations (exact states); "
+                       "default is only when a point moved more than one pixel\n"
 ;
 
 
@@ -843,7 +851,7 @@ int main(int argc,char **argv) {
     int frameCount = 0;
     while (
         (opt = getopt(
-            argc, argv, "g:G:AS:t:c:l:f:W:w:H:h:F:T:M:q:Q:I:X:K:J:ePZOo")
+            argc, argv, "g:G:AS:t:c:l:f:W:w:H:h:F:T:M:q:Q:I:X:K:J:R:ePZOo")
         ) != -1
     ) {
         switch (opt) {
@@ -869,6 +877,7 @@ int main(int argc,char **argv) {
             case 'o': transparent = false; break;
             case 'K': kNeighbors = std::max(1, atoi(optarg)); break;
             case 'e': kMeanOfSquares = true; break;
+            case 'R': recordEvery = std::max(0, atoi(optarg)); break;
             case 'P': parallelMode = true; break;
             case 'J':
 #ifdef _OPENMP
