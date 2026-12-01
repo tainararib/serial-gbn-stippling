@@ -57,6 +57,8 @@ bool transparent = true;
 Float power = 1;
 int kNeighbors = 2;                                                             // K: number of nearest points used to shape each kernel; 1 = original paper
 bool kMeanOfSquares = false;                                                    // false: (mean of K distances)^2; true: mean of K squared distances
+int recordEvery = 0;                                                            // -R: record a frame every n iterations (exact states); 0 = only when a point moved more than one output pixel
+bool kNormalize = false;                                                        // -n: keep kernels at the typical size of the 1-nearest rule (K = 1)
 
 // =============================================================================
 // Utils
@@ -119,8 +121,12 @@ private:
     std::vector<int> neighbors;                                                 // List of considered neighbors for each site
     std::vector<int> indx0;                                                     // List of first index of each site in neighbors list
     Float unitArea, unitAreaInv;
+    Float kScale;                                                               // Kernel size normalization (-n): median of v_K / v_1 over all points; 1 = none
+    std::vector<Float> kRatio;                                                  // Scratch buffer for computing kScale
     void init();                                                                // Initialize parameters and buffers
+    inline Float shapeRaw(int i);                                               // Unnormalized shaping area of point i from its stored K nearest distances
     inline void setShape(int i);                                                // Shaping factor of point i from its stored K nearest distances
+    void updateKScale();                                                        // Recompute kScale for the current point set and apply it (-n)
     void updateKernel(int i, bool searchAll = false);                           // Recompute K nearest and shaping factor of point i
     void initKernels();                                                         // Initialize kernel shaping factors
     int updateNeighborsList();
@@ -202,7 +208,7 @@ GBNAdaptive::GBNAdaptive(
 // -----------------------------------------------------------------------------
 
 GBNAdaptive::GBNAdaptive(char *txtFileName, Image img)
-: bmp(img.pixels), w(img.w), h(img.h) {
+: bmp(img.pixels), w(img.w), h(img.h), initMode(-1) {                          // initMode -1: points loaded from a file (-l)
     std::fstream file(txtFileName);
     file >> N;
     init();                                                                     // Now that N is known
@@ -225,6 +231,7 @@ GBNAdaptive::GBNAdaptive(char *txtFileName, Image img)
 void GBNAdaptive::init() {
     unitArea = Float(h * w) / N;
     unitAreaInv = 1 / unitArea;
+    kScale = 1;
     p.resize(N);
     v.resize(N);
     knn.resize(N * kNeighbors);
@@ -336,7 +343,7 @@ void GBNAdaptive::updateKernel(int i, bool searchAll) {
     setShape(i);
 }
 
-void GBNAdaptive::setShape(int i) {
+Float GBNAdaptive::shapeRaw(int i) {
     const int K = kNeighbors;
     const bool useSq = kMeanOfSquares || K == 1;                                // For K = 1 both averages coincide; this avoids sqrt rounding noise
     const int *idx = &knn[i * K];
@@ -349,7 +356,36 @@ void GBNAdaptive::setShape(int i) {
         sum += useSq ? dd[m] : std::sqrt(dd[m]);
     }
     Float dEff = found ? sum / found : Float(1e12);                             // Average over the K nearest (or as many as exist)
-    v[i] = (useSq ? dEff : dEff * dEff) * unitAreaInv;
+    return useSq ? dEff : dEff * dEff;
+}
+
+void GBNAdaptive::setShape(int i) {
+    v[i] = shapeRaw(i) * unitAreaInv / kScale;                                  // kScale = 1 unless -n
+}
+
+// -----------------------------------------------------------------------------
+// Kernel size normalization (-n). With K > 1 the average over the K nearest is
+// larger than the nearest distance alone, which widens every kernel, and with
+// it the neighborhoods, step caps and time steps. kScale is the median over all
+// points of v_K / v_1 for the current point set, so a typical kernel keeps the
+// size the 1-nearest rule (the paper, K = 1) would give it. The median ignores
+// the few points that have an almost coincident neighbor (e.g. at a random start).
+// -----------------------------------------------------------------------------
+void GBNAdaptive::updateKScale() {
+    if (!kNormalize || kNeighbors == 1) return;                                 // K = 1: the ratio is 1 by definition
+    const int K = kNeighbors;
+    kRatio.clear();
+    for (int i = 0; i < N; i++) {
+        Float dd1 = knnDD[i * K];                                               // Squared distance to the nearest point
+        if (knn[i * K] < 0 || dd1 <= 0) continue;
+        kRatio.push_back(shapeRaw(i) / dd1);
+    }
+    if (kRatio.empty()) return;
+    auto mid = kRatio.begin() + kRatio.size() / 2;
+    std::nth_element(kRatio.begin(), mid, kRatio.end());
+    kScale = *mid;
+    #pragma omp parallel for schedule(static) if(parallelMode)
+    for (int i = 0; i < N; i++) setShape(i);                                    // Apply the new scale to all points
 }
 
 // -------------------------------------------------------------------------
@@ -372,6 +408,7 @@ void GBNAdaptive::optimize(int iterations) {
     bool isRecorded =  frameFormat;                                             // If recording is requested
     Float ss2InvNeg = -1 / (2 * sigma * sigma);
     initKernels();
+    updateKScale();                                                             // Before the neighbor lists, which depend on the kernel sizes
     if (sigmaPixel < 0) {                                                       // Instruction to use the same sigma as the points, noting that ddMin of pixels is 1
         sigmaPixel = sigma * sqrt(unitAreaInv);
     }
@@ -400,6 +437,7 @@ void GBNAdaptive::optimize(int iterations) {
         int clampedCount(0);
         gradLengthSum = 0;
         gradLengthMax = 0;
+        updateKScale();                                                         // Follow the current point set (-n); no-op otherwise
         for (int i = 0; i < N; i++) {                                           // Iterate through all points
             if (distSq(p[i], pNeighborsRef[i]) > 0.25 * unitArea * v[i]) {      // If a point moves more than half distance to nearest neighbor
                 neighborCountMax = updateNeighborsList();                       // Update all neighbors map
@@ -560,6 +598,7 @@ void GBNAdaptive::optimize(int iterations) {
             clampedCount,
             gradLengthAvg, gradLengthMax
         );
+        if (kNormalize) fprintf(stderr, ", kScale = %f", kScale);
         if (isRecorded) {
             accumIterations++;
             Float dmax = maxDistance(p, pRef);
@@ -568,7 +607,10 @@ void GBNAdaptive::optimize(int iterations) {
                 ", Frame %5d: accum max displacement = %19.17f in %4d iterations",
                 frameIndex, dmax / outputResolution, accumIterations
             );
-            if (dmax > outputResolution) {
+            bool due = recordEvery > 0
+                ? (itrt + 1) % recordEvery == 0                                 // Fixed interval (-R): the exact state of that iteration
+                : dmax > outputResolution;                                      // Default: only when some point moved more than one output pixel
+            if (due) {
                 snapshot(itrt + 1);
                 pRef = p;
                 accumIterations = 0;                                                // Reset iterations counter
@@ -640,7 +682,9 @@ std::string GBNAdaptive::getParameters() {
         "parallel mode = %s, "
         "scanning order = %s, "
         "K nearest = %d (%s), "
-        "threads = %d, ",
+        "threads = %d, "
+        "record every = %d, "
+        "kernel normalization = %s (kScale = %f), ",
         sigma * 2 * sqrt(unitAreaInv),
         sigmaPixel,
         timeStep,                                                               // * unitArea / (4 * sigma * sigma),
@@ -653,7 +697,10 @@ std::string GBNAdaptive::getParameters() {
         randomOrder ? "random" : "fixed",
         kNeighbors,
         kMeanOfSquares ? "mean of squares" : "mean distance",
-        threads
+        threads,
+        recordEvery,
+        kNormalize ? "median v_K/v_1" : "off",
+        kScale
     );
     return buffer;
 }
@@ -824,6 +871,11 @@ const char *USAGE_MESSAGE =
                        "points; default 2; 1 is the original paper\n"
 " -e                    With -K: average squared distances instead of "
                        "distances\n"
+" -R <n>                Record a frame every n iterations (exact states); "
+                       "default is only when a point moved more than one pixel\n"
+" -n                    With -K: keep kernels at the typical size of the "
+                       "1-nearest rule (K = 1), dividing them by the median "
+                       "of v_K / v_1\n"
 ;
 
 
@@ -843,7 +895,7 @@ int main(int argc,char **argv) {
     int frameCount = 0;
     while (
         (opt = getopt(
-            argc, argv, "g:G:AS:t:c:l:f:W:w:H:h:F:T:M:q:Q:I:X:K:J:ePZOo")
+            argc, argv, "g:G:AS:t:c:l:f:W:w:H:h:F:T:M:q:Q:I:X:K:J:R:enPZOo")
         ) != -1
     ) {
         switch (opt) {
@@ -869,6 +921,8 @@ int main(int argc,char **argv) {
             case 'o': transparent = false; break;
             case 'K': kNeighbors = std::max(1, atoi(optarg)); break;
             case 'e': kMeanOfSquares = true; break;
+            case 'R': recordEvery = std::max(0, atoi(optarg)); break;
+            case 'n': kNormalize = true; break;
             case 'P': parallelMode = true; break;
             case 'J':
 #ifdef _OPENMP
