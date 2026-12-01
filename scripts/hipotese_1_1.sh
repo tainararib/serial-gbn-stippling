@@ -22,9 +22,12 @@
 #   N=2000 KS="1 2 3 5" bash scripts/hipotese_1_1.sh
 # Kernels normalizados (-n), partindo dos mesmos pontos de um experimento anterior
 # e comparando com ele:
-#   NORMALIZAR=1 INICIAL=results/h11/inicial.txt COMPARAR=results/h11 bash scripts/hipotese_1_1.sh
+#   KS="1 2 3 7 11 19" NORMALIZAR=1 INICIAL=results/h11/inicial.txt COMPARAR=results/h11 bash scripts/hipotese_1_1.sh
+# Outra imagem, com kernels normalizados:
+#   NORMALIZAR=1 IMG=data/images/img.pgm ITERACOES=200 bash scripts/hipotese_1_1.sh
 #
-# Saída em results/h11/ (ou results/h11_norm/ com NORMALIZAR=1; ignoradas pelo git):
+# Saída em results/h11_<imagem>/ (ou results/h11_<imagem>_norm/ com NORMALIZAR=1;
+# ignoradas pelo git), por exemplo results/h11_cafe_norm/:
 #   hipotese_1_1.gif     vídeo lado a lado
 #   resumo.txt           tabela-resumo (a mesma impressa no final)
 #   K<k>_passos.csv      por iteração: maior deslocamento de um ponto (px), etc.,
@@ -45,7 +48,7 @@ set -euo pipefail
 IMG=${IMG:-data/images/cafe.pgm}   # imagem de entrada (PGM P2)
 N=${N:-10000}                      # número de pontos
 ITERACOES=${ITERACOES:-500}        # número de iterações
-KS=${KS:-"1 2 3 7 11 19"}          # valores de K, na ordem em que aparecem no vídeo
+KS=${KS:-"1 2 5 11 19"}            # valores de K, na ordem em que aparecem no vídeo
 INIT=${INIT:-0}                    # ponto de partida: 0 aleatório, 1 aleatório ponderado
                                    # (padrão do artigo), 2 método 2048 (determinístico)
 INICIAL=${INICIAL:-}               # arquivo de pontos iniciais já existente (ex.:
@@ -66,7 +69,9 @@ COLUNAS=${COLUNAS:-3}              # painéis por linha no vídeo
 COMPARAR=${COMPARAR:-}             # pasta de outro experimento com os mesmos K e
                                    # iterações (ex.: results/h11), para comparar
 ITERACOES_COMPARACAO=${ITERACOES_COMPARACAO:-"10 50 100 200 $ITERACOES"}
-if [ "$NORMALIZAR" = 1 ]; then SAIDA=${SAIDA:-results/h11_norm}; else SAIDA=${SAIDA:-results/h11}; fi
+NOME_IMG=$(basename "$IMG" .pgm)   # a pasta de saída leva o nome da imagem, para
+                                   # experimentos com imagens diferentes não se sobrescreverem
+if [ "$NORMALIZAR" = 1 ]; then SAIDA=${SAIDA:-results/h11_${NOME_IMG}_norm}; else SAIDA=${SAIDA:-results/h11_${NOME_IMG}}; fi
 
 # -----------------------------------------------------------------------------
 # Ambiente
