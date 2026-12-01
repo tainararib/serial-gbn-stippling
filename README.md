@@ -108,4 +108,4 @@ Usamos o **Claude (Anthropic)**. A equipe é responsável por entender, testar e
 
 - **Código original:** feito por Abdalla G. M. Ahmed e disponível em `algoritmo_baseline/` sob a licença [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Nossa versão, em `algoritmo_proposto/`, foi feita a partir dele. As mudanças estão descritas no README dessa pasta.
 - **Foto do café:** feita por Katana e disponível no [Pexels](https://www.pexels.com/pt-br/foto/bebida-drink-cha-pires-7383157/). A [licença do Pexels](https://www.pexels.com/pt-br/license/) permite usar e modificar a foto gratuitamente.
-- **Lena:** imagem tradicional em testes de processamento de imagens. [A PREENCHER: origem do arquivo e condições de uso]
+- **Lena:** imagem tradicional em testes de processamento de imagens.
