@@ -7,6 +7,9 @@ build/
 .idea/
 *.swp
 
+# Saídas dos testes (as que ficam no repositório estão em resultados/)
+/saida/
+
 **/results/**
 **/to_do*
 **/off/**

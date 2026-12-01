@@ -1,4 +1,4 @@
-# Serial GBN Stippling — Estimativa de área por k vizinhos e multithreading
+# Serial GBN Stippling: k vizinhos e multithreading
 
 Projeto de Pesquisa da disciplina de Computação Gráfica (IFNMG - Campus Montes Claros, 2026/2).
 
@@ -7,110 +7,105 @@ Projeto de Pesquisa da disciplina de Computação Gráfica (IFNMG - Campus Monte
 **Equipe:** Gabriel Vinícius Borges Ferreira e Tainara Ribeiro Santos  
 **Professor:** Wagner Ferreira de Barros
 
-## 1. Artigo-base
+**Artigo-base:** A. G. M. Ahmed. *Serial Gaussian-Blue-Noise Stippling*. Computer Graphics and Visual Computing (CGVC), 2024. DOI: [10.2312/cgvc.20241226](https://doi.org/10.2312/cgvc.20241226)
 
-A. G. M. Ahmed. *Serial Gaussian-Blue-Noise Stippling*. Computer Graphics and Visual Computing (CGVC), 2024.
-DOI: [10.2312/cgvc.20241226](https://doi.org/10.2312/cgvc.20241226)
+## Sobre o projeto
 
-O código dos autores está em `third_party/ahmed2024/` (licença CC BY 4.0), **sem nenhuma modificação**, e é usado como baseline.
+O *stippling* representa uma imagem usando apenas pontos. No artigo-base, o tamanho da área de cada ponto depende da distância até o vizinho mais próximo, e o programa usa um único núcleo do processador. Nosso projeto investiga duas perguntas:
 
-## 2. Questão de investigação e modificações
+1. **Usar mais vizinhos (K > 1) permite obter uma imagem parecida com menos iterações ou menos pontos?** Nos nossos testes, não. As imagens ficaram parecidas, sem melhora visível, e o programa demorou mais.
+2. **Usar várias threads reduz o tempo sem piorar a imagem?** Sim. Parte do ganho vem da nova forma de atualizar os pontos, e não só das threads. Por isso, medimos os dois efeitos separadamente.
 
-O artigo-base gera pontilhados (stippling) com distribuição de ruído azul usando uma regra local: o fator de forma de cada ponto depende da distância ao seu vizinho mais próximo. O projeto investiga duas modificações:
+As tabelas e imagens estão em [`resultados/`](resultados/).
 
-1. **Estimativa de área por k vizinhos.** A distância usada na regra local passa a ser calculada com os `K` vizinhos mais próximos, em vez de apenas o mais próximo. Há duas variantes:
-   - média das distâncias, elevada ao quadrado (padrão);
-   - média dos quadrados das distâncias (opção `-e`).
+## Pastas
 
-   Com `K = 1`, o resultado é idêntico ao do artigo (verificado com `cmp`, ver seção 6).
-2. **Multithreading com OpenMP** no modo simultâneo (`-P`, `-J <threads>`). O resultado é idêntico para qualquer número de threads (verificado, ver seção 6).
-
-Pergunta: usar `K > 1` melhora a qualidade da distribuição? Qual o ganho de tempo com threads, sem alterar o resultado?
-
-## 3. Estrutura do repositório
-
-| Caminho | Conteúdo |
+| Pasta | O que tem |
 |---|---|
-| `third_party/ahmed2024/` | Código original do artigo (CC BY 4.0), sem modificações (baseline) |
-| `src/` | Versão modificada pela equipe (estimador por k vizinhos e OpenMP) |
-| `data/images/` | Imagens de entrada (`cafe.jpg`, `img.png`) e suas versões PGM ASCII (P2) |
-| `scripts/cafe.md`, `scripts/img.md` | Passo a passo dos experimentos (comandos prontos) |
-| `Makefile` | Compila `build/agbn-baseline` e `build/agbn-serial` |
-| `results/` | Saídas dos experimentos (não versionada, gerada pelos scripts) |
-| `artigo/` | **[A ADICIONAR até 29/11]** Fontes LaTeX do artigo, figuras e `.bib` |
+| [`algoritmo_baseline/`](algoritmo_baseline/) | Código original do artigo, sem modificações |
+| [`algoritmo_proposto/`](algoritmo_proposto/) | Nossa versão, com a lista de mudanças e as novas opções |
+| [`imagens/`](imagens/) | Imagens usadas nos testes |
+| [`testes/`](testes/) | Scripts para testar e repetir os experimentos |
+| [`resultados/`](resultados/) | Conclusões, tempos e imagens finais |
 
-## 4. Dependências e instalação (Ubuntu)
+Ao compilar, os programas vão para `build/`. Os novos resultados vão para `saida/`. O Git ignora essas duas pastas.
+
+## Instalação
+
+**Ubuntu:**
 
     sudo apt install build-essential libcairo2-dev imagemagick
     make
 
-- `build-essential`: compilador `g++` com suporte a OpenMP (`-fopenmp`) e `make`.
-- `libcairo2-dev`: gravação de PNG/PDF/EPS.
-- `imagemagick`: conversão de imagens para PGM e montagem de GIFs (`convert`).
+**Windows:**
 
-A compilação gera dois executáveis:
+1. Instale o [Git](https://git-scm.com) e o [MSYS2](https://www.msys2.org), de preferência em `C:\msys64`, a pasta padrão.
+2. No terminal **MSYS2 UCRT64**, instale os pacotes:
 
-- `build/agbn-baseline`: código original (`-O3`).
-- `build/agbn-serial`: versão da equipe (`-O3 -fopenmp`).
+       pacman -S mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-make mingw-w64-ucrt-x86_64-cairo mingw-w64-ucrt-x86_64-imagemagick
 
-**Ambiente usado nos experimentos:** [A PREENCHER: CPU e número de núcleos, memória, sistema operacional, versão do g++].
+3. No **Git Bash**, dentro da pasta do projeto, compile os programas:
 
-## 5. Execução
+       export PATH="/c/msys64/ucrt64/bin:$PATH"
+       mingw32-make
 
-    ./build/agbn-baseline [opções] <imagem.pgm> <nº de pontos> <iterações> [saida.png saida.txt]
-    ./build/agbn-serial   [opções] <imagem.pgm> <nº de pontos> <iterações> [saida.png saida.txt]
+O ImageMagick só é necessário para montar as imagens e os GIFs de `todos_os_testes.sh` e para converter outras imagens.
 
-Opções adicionadas pela equipe (apenas em `agbn-serial`):
+## Teste rápido
 
-| Opção | Efeito |
+No Ubuntu, use o terminal. No Windows, use o Git Bash. A partir da raiz do projeto, rode:
+
+    bash testes/exemplo_rapido.sh
+
+O script usa a imagem do café para gerar quatro pontilhados com os mesmos pontos iniciais. Ele também mostra quanto tempo cada um levou. As imagens ficam em `saida/exemplo/cafe/`. Para usar a Lena, rode `bash testes/exemplo_rapido.sh lena`.
+
+Para conferir se os resultados que devem ser iguais são mesmo idênticos, rode:
+
+    bash testes/verificar.sh
+
+## Como usar os programas
+
+    ./build/baseline [opções] <imagem.pgm> <pontos> <iterações> [saida.png] [saida.txt]
+    ./build/proposto [opções] <imagem.pgm> <pontos> <iterações> [saida.png] [saida.txt]
+
+Por exemplo, para usar 7 vizinhos, a normalização e a semente 2026:
+
+    mkdir -p saida
+    ./build/proposto -K 7 -n -s 2026 -I 0 -o -F 0 imagens/pgm/cafe.pgm 10000 100 saida/cafe_k7.png
+
+O `-I 0` sorteia as posições iniciais, o `-o` deixa o fundo da imagem opaco, e o `-F 0` evita gravar os quadros da animação. As novas opções estão explicadas em [`algoritmo_proposto/`](algoritmo_proposto/). Para ver todas, execute um dos programas sem argumentos.
+
+## Como repetir os experimentos
+
+Os comandos para repetir todos os testes estão em [`testes/`](testes/). Estas são as condições que usamos:
+
+| Item | Valor |
 |---|---|
-| `-K <k>` | Número de vizinhos usados no fator de forma. `K = 1` reproduz o artigo. **O padrão do programa é `K = 2`**; passe `-K 1` para o baseline |
-| `-e` | Com `-K`: usa a média dos quadrados das distâncias, em vez do quadrado da média |
-| `-P` | Modo simultâneo: atualiza os pontos de uma vez (como em GPU), em paralelo com OpenMP |
-| `-J <threads>` | Número de threads no modo `-P` (padrão: todos os núcleos) |
+| Imagens | Café (341 × 512) e Lena (512 × 512) |
+| Testes completos | 10.000 pontos e 100 iterações |
+| Testes com redução | 50, 75, 87 e 92 iterações; 5.000, 7.500, 8.750 e 9.200 pontos |
+| Valores de K | 1 (programa original), 2, 7 e 19. No teste com threads, 1 e 19 |
+| Pontos iniciais | Aleatórios (`-I 0`), iguais para todas as configurações de uma mesma imagem e semente. Nos testes com menos pontos, usamos os primeiros do mesmo arquivo |
+| Sementes | 2026 nos testes principais; também 1, 42, 123 e 777 |
+| Normalização | Ativada (`-n`) nos testes com K > 1, exceto na comparação com e sem ela |
+| Tempos | Mediana de três execuções, uma por vez, sem contar a geração das imagens |
+| Computador | AMD Ryzen 7 9800X3D (8 núcleos; 8 threads disponíveis) e cerca de 32 GB de memória |
+| Sistema e compilador | Windows 11 e g++ 16.2.0 (MSYS2 UCRT64), com `-O3`. Nossa versão também usa `-fopenmp` |
 
-Opções importantes herdadas do código original: `-I <modo>` (inicialização), `-o` (PNG opaco), `-f <prefixo>` (grava frames), `-F 0` (não grava frames). A lista completa aparece ao rodar o programa sem argumentos.
+**Os resultados podem mudar em outro ambiente.** Nas mesmas condições, os testes geraram sempre os mesmos pontos finais. Outro compilador ou sistema pode mudar as últimas casas decimais dos cálculos e, aos poucos, a posição dos pontos. O modo `-P` deu o mesmo resultado com 1 e 8 threads, mas **esse resultado é diferente do modo serial**.
 
-Os comandos prontos para as imagens estão em `scripts/cafe.md` e `scripts/img.md`. Exemplo mínimo:
+## Uso de ferramentas de IA
 
-    mkdir -p results
-    ./build/agbn-serial -K 2 -P -J 4 -I 2 -o -F 0 data/images/cafe.pgm 5000 1000 results/cafe_k2.png results/cafe_k2.txt
+Usamos o **Claude (Anthropic)**. A equipe é responsável por entender, testar e validar tudo o que foi incluído no projeto. O Claude ajudou nestas tarefas:
 
-O tempo impresso ao final (`Total time`) é o tempo real (wall-clock).
+- **Estudo e planejamento:** compreensão do artigo-base e sugestões de experimentos e métricas.
+- **Código:** revisão da estimativa com K vizinhos e do uso de OpenMP, incluindo testes de corretude e memória. Também ajudou a escrever a normalização (`-n`), a semente (`-s`), a gravação exata dos quadros (`-R`) e a sugestão e adição de um novo ponto de multithreading.
+- **Testes:** criação e execução dos scripts, medição dos tempos e verificação dos resultados.
+- **Resultados:** criação das tabelas e imagens e apoio à análise. Quatro agentes de IA também compararam visualmente as imagens das sementes 1, 42, 123 e 777. Eles não receberam nossas conclusões, mas viam os nomes das configurações. Essa comparação não substitui a avaliação da equipe.
+- **Textos:** apoio à escrita e revisão do artigo em LaTeX, deste repositório, dos slides, dos roteiros de apresentação e dos documentos de cadastro do projeto.
 
-## 6. Como reproduzir os resultados
+## Licenças
 
-### Parâmetros, sementes e determinismo
-
-- Todos os experimentos usam `-I 2`, inicialização **determinística** do código original. Com ela, a mesma entrada gera sempre a mesma saída. As inicializações `-I 0` (aleatória) e `-I 1` (aleatória ponderada) não aceitam semente e não são usadas nas comparações.
-- Imagens de entrada: `cafe.pgm` e `img.pgm`, 512 × 512 (conversão descrita em `scripts/*.md`).
-- Nos experimentos preliminares: 2.000 a 10.000 pontos e 1.000 iterações.
-
-### Verificações de corretude (cada uma deve imprimir `IDENTICAL`)
-
-    # K = 1 reproduz o artigo
-    ./build/agbn-baseline -I 2 -F 0 data/images/cafe.pgm 5000 1000 results/a.txt
-    ./build/agbn-serial -K 1 -I 2 -F 0 data/images/cafe.pgm 5000 1000 results/b.txt
-    cmp results/a.txt results/b.txt && echo IDENTICAL
-
-    # o modo paralelo dá o mesmo resultado com qualquer número de threads
-    ./build/agbn-serial -K 2 -P -J 1 -I 2 -F 0 data/images/cafe.pgm 5000 1000 results/p1.txt
-    ./build/agbn-serial -K 2 -P -J 4 -I 2 -F 0 data/images/cafe.pgm 5000 1000 results/p4.txt
-    cmp results/p1.txt results/p4.txt && echo IDENTICAL
-
-### Experimentos
-
-1. **Baseline** (artigo): bloco 4a de `scripts/cafe.md`.
-2. **Varredura de K** (`K = 1, 2, 3, …`, com e sem `-e`): bloco 4b de `scripts/cafe.md`, alterando `K`, `AVG` e `TAG`.
-3. **Efeito das threads:** rodar o mesmo experimento com `-P -J 1` e com `-P -J $(nproc)` e comparar o `Total time`. Para separar o efeito do algoritmo do efeito das threads, compare sempre com o mesmo `K`.
-
-
-## 7. Ferramentas de IA utilizadas
-
-Conforme as regras da disciplina, a equipe registra as ferramentas usadas e o tipo de apoio. A equipe é responsável por entender, testar e validar tudo o que foi incorporado.
-
-- **Claude (Anthropic):** apoio na compreensão do artigo-base; revisão do código modificado (estimador por k vizinhos e OpenMP), incluindo testes de corretude e de memória; sugestão de experimentos e métricas; apoio à escrita e revisão do artigo em LaTeX, dos slides e dos roteiros de apresentação; preenchimento de documentos de cadastro do projeto.
-
-## 8. Licenças
-
-- `third_party/ahmed2024/`: código de A. G. M. Ahmed, licença CC BY 4.0.
+- **Código original:** feito por Abdalla G. M. Ahmed e disponível em `algoritmo_baseline/` sob a licença [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Nossa versão, em `algoritmo_proposto/`, foi feita a partir dele. As mudanças estão descritas no README dessa pasta.
+- **Foto do café:** feita por Katana e disponível no [Pexels](https://www.pexels.com/pt-br/foto/bebida-drink-cha-pires-7383157/). A [licença do Pexels](https://www.pexels.com/pt-br/license/) permite usar e modificar a foto gratuitamente.
+- **Lena:** imagem tradicional em testes de processamento de imagens. [A PREENCHER: origem do arquivo e condições de uso]

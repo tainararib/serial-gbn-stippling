@@ -5,15 +5,20 @@ CXX      ?= g++
 CXXFLAGS ?= -O3
 LDLIBS   := -lcairo
 
-all: build/agbn-baseline build/agbn-serial
+# No Windows, os programas terminam em .exe
+ifeq ($(OS),Windows_NT)
+EXE := .exe
+endif
 
-# Código original do artigo, sem modificações (baseline)
-build/agbn-baseline: third_party/ahmed2024/agbn-serial.cpp third_party/ahmed2024/common.h third_party/ahmed2024/2048.h
+all: build/baseline$(EXE) build/proposto$(EXE)
+
+# Código original do artigo, sem modificações
+build/baseline$(EXE): algoritmo_baseline/agbn-serial.cpp algoritmo_baseline/common.h algoritmo_baseline/2048.h
 > @mkdir -p build
 > $(CXX) $(CXXFLAGS) -o $@ $< $(LDLIBS)
 
-# Versão a ser modificada (-fopenmp habilita o modo paralelo -P com várias threads)
-build/agbn-serial: src/agbn-serial.cpp src/common.h src/2048.h
+# Nossa versão (-fopenmp habilita o modo paralelo -P com várias threads)
+build/proposto$(EXE): algoritmo_proposto/agbn-serial.cpp algoritmo_proposto/common.h algoritmo_proposto/2048.h
 > @mkdir -p build
 > $(CXX) $(CXXFLAGS) -fopenmp -o $@ $< $(LDLIBS)
 

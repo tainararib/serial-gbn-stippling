@@ -3,8 +3,8 @@
 # Testes finais: geram os tempos, as imagens e os GIFs do artigo e dos slides.
 #
 # Uso, a partir da raiz do repositório:
-#   bash scripts/testes_finais.sh            # todos os testes
-#   bash scripts/testes_finais.sh 1 3        # só os testes 1 e 3
+#   bash testes/todos_os_testes.sh            # todos os testes
+#   bash testes/todos_os_testes.sh 1 3        # só os testes 1 e 3
 #
 # Testes:
 #   1            Efeito de K: baseline e cada K, com as duas fórmulas
@@ -14,13 +14,17 @@
 #   3            Hipótese 2: K = 1 e K = K_MT, com e sem multithreading
 #
 # Qualquer parâmetro da configuração pode ser trocado na chamada, por exemplo:
-#   IMG=data/images/img.pgm SEMENTE=7 bash scripts/testes_finais.sh 1
+#   IMG=imagens/pgm/lena.pgm bash testes/todos_os_testes.sh 1
+# Rodar um teste de novo apaga o resultado anterior dele. Para guardar os dois (por
+# exemplo, com outra semente ou sem a normalização), use outra pasta de saída:
+#   SEMENTE=42 SAIDA=saida/semente_42 bash testes/todos_os_testes.sh
+#   NORMALIZAR=0 SAIDA=saida/sem_normalizacao bash testes/todos_os_testes.sh 1
 # Para refazer só as imagens e os GIFs (cores, tamanhos, tempos do GIF...), sem
 # rodar o algoritmo de novo:
-#   SO_MONTAR=1 FUNDO="#FFFFFF" bash scripts/testes_finais.sh 1
+#   SO_MONTAR=1 FUNDO="#FFFFFF" bash testes/todos_os_testes.sh 1
 #
 # Como os testes são feitos:
-#   - Baseline = programa original dos autores (build/agbn-baseline), sem mudanças.
+#   - Baseline = programa original dos autores (build/baseline), sem mudanças.
 #   - A semente gera UM arquivo de pontos iniciais, carregado por todos os
 #     programas (-l). No teste com menos pontos, cada execução usa os primeiros
 #     pontos desse mesmo arquivo.
@@ -31,7 +35,7 @@
 #     de cada iteração. O script para se alguma execução der um resultado diferente
 #     da execução cronometrada.
 #
-# Saída em results/final/<imagem>/<teste>/ (ignorada pelo git):
+# Saída em saida/<imagem>/<teste>/ (ignorada pelo git):
 #   resumo.txt       tempos (mediana, mínimo, máximo) e comparações
 #   tempos.csv       tempo de cada execução
 #   *.gif            animação com os painéis lado a lado, no espaçamento do slide
@@ -42,16 +46,18 @@
 #   imagens/         imagem final de cada configuração (fundo transparente)
 #   dados/           pontos finais e log de cada configuração
 #   quadros/, video/ arquivos intermediários dos GIFs (podem ser apagados)
-# Em results/final/<imagem>/: inicial*.txt (pontos iniciais) e ambiente.txt
+# Em saida/<imagem>/: inicial*.txt (pontos iniciais) e ambiente.txt
 # (parâmetros, semente, hardware e versões).
 # =============================================================================
 set -euo pipefail
 export LC_NUMERIC=C                                  # números com ponto decimal
+cd "$(dirname "$0")/.."                              # raiz do repositório
 
 # -----------------------------------------------------------------------------
 # Configuração dos testes
 # -----------------------------------------------------------------------------
-IMG=${IMG:-data/images/cafe.pgm}       # imagem de entrada (PGM P2)
+IMG=${IMG:-imagens/pgm/cafe.pgm}       # imagem de entrada (PGM P2)
+SAIDA=${SAIDA:-saida}                  # pasta dos resultados
 N=${N:-10000}                          # número de pontos da baseline
 ITERACOES=${ITERACOES:-100}            # número de iterações da baseline
 KS=${KS:-"2 7 19"}                     # valores de K (além da baseline, que é K = 1)
@@ -82,25 +88,18 @@ SO_MONTAR=${SO_MONTAR:-0}              # 1 = refaz só imagens e GIFs de testes 
 # -----------------------------------------------------------------------------
 # Ambiente
 # -----------------------------------------------------------------------------
-# No Windows (Git Bash), usa só a pasta ucrt64/bin do MSYS2 (ver hipotese_1_1.sh)
+# No Windows (Git Bash), usa só a pasta ucrt64/bin do MSYS2. A usr/bin dele pode
+# conflitar com o Git Bash.
 if [ -d /c/msys64/ucrt64/bin ]; then export PATH="/c/msys64/ucrt64/bin:$PATH"; fi
 if command -v magick >/dev/null 2>&1; then IM=magick; else IM=convert; fi
-BASE=./build/agbn-baseline             # programa original dos autores
-BIN=./build/agbn-serial                # nossa versão
+BASE=./build/baseline                  # programa original dos autores
+BIN=./build/proposto                   # nossa versão
 JOBS=$(nproc)                          # processos paralelos, só para desenhar e montar
 
 erro() { echo "Erro: $*" >&2; exit 1; }
 [ -f "$IMG" ] || erro "imagem $IMG não encontrada."
 
-if command -v make >/dev/null 2>&1; then
-    make --no-print-directory
-else
-    # O mingw32-make não reconhece o ".exe" e recompilaria sempre
-    compilar=0
-    for b in "$BASE" "$BIN"; do if [ ! -e "$b.exe" ]; then compilar=1; fi; done
-    for f in src/* Makefile; do if [ "$f" -nt "$BIN.exe" ]; then compilar=1; fi; done
-    if (( compilar )); then mingw32-make --no-print-directory; fi
-fi
+if command -v make >/dev/null 2>&1; then make --no-print-directory; else mingw32-make --no-print-directory; fi
 uso=$("$BIN" 2>&1 || true)
 case "$uso" in *"-R <n>"*" -n "*"-s <seed>"*) ;; *) erro "$BIN não tem as opções -R, -n e -s." ;; esac
 
@@ -115,7 +114,7 @@ read -r LARG ALT < <(head -c 1000 "$IMG" | sed 's/#.*//' | tr -s ' \t\r\n' '\n' 
 ESPACO=$(awk -v l="$LARG" -v e="$ESPACO_CANVA" -v c="$LARGURA_CANVA" 'BEGIN { printf "%d", l * e / c + 0.5 }')
 ALT_ROTULO=$(( TAM_TEXTO * 2 ))
 
-RAIZ=results/final/$(basename "$IMG" .pgm)
+RAIZ=$SAIDA/$(basename "$IMG" .pgm)
 mkdir -p "$RAIZ"
 PALETA=$RAIZ/paleta.png                # tons entre o preto, o texto e o fundo (GIFs menores)
 $IM -size 1x24 gradient:"$FUNDO-black" -size 1x8 gradient:"$FUNDO-$COR_TEXTO" -append "$PALETA"
@@ -125,7 +124,7 @@ if [ "$SO_MONTAR" != 1 ]; then
     "$BIN" -s "$SEMENTE" -I 0 -F 0 "$IMG" "$N" 0 "$INICIAL" 2> "$RAIZ/inicial.log"
     {
         echo "Data: $(date '+%Y-%m-%d %H:%M')"
-        echo "Commit: $(git rev-parse --short HEAD)$(git diff --quiet HEAD -- src scripts third_party Makefile || echo ' (com mudanças sem commit)')"
+        echo "Commit: $(git rev-parse --short HEAD)$(git diff --quiet HEAD -- algoritmo_baseline algoritmo_proposto imagens testes Makefile || echo ' (com mudanças sem commit)')"
         echo "Imagem: $IMG (${LARG}x${ALT}); pontos: $N; iterações: $ITERACOES; K: 1 (baseline) $KS"
         echo "Pontos iniciais: -I 0, semente $SEMENTE; normalização dos kernels (-n): $NORMALIZAR"
         echo "Repetições: $REPETICOES; threads no teste 3: $THREADS"
