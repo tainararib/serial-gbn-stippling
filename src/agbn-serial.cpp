@@ -131,6 +131,8 @@ private:
     void updateKernel(int i, bool searchAll = false);                           // Recompute K nearest and shaping factor of point i
     void initKernels();                                                         // Initialize kernel shaping factors
     int updateNeighborsList();
+    int updateNeighborsListParallel();                                          // Same list, built by several threads (-P)
+    std::vector<std::vector<int>> blockNeighbors;                               // Scratch buffers of updateNeighborsListParallel, one per block of points
     // -------------------------------------------------------------------------
     // Recording parameters
     // -------------------------------------------------------------------------
@@ -291,6 +293,7 @@ void GBNAdaptive::setSigma(Float value) {
 // -----------------------------------------------------------------------------
 
 int GBNAdaptive::updateNeighborsList() {
+    if (parallelMode) return updateNeighborsListParallel();
     const Float supportSqRef = SUPPORT * SUPPORT * sigma * sigma;
     Float ssRef = sigma * sigma;
     int k = 0;
@@ -311,6 +314,54 @@ int GBNAdaptive::updateNeighborsList() {
         neighborCountMax = std::max(neighborCountMax, k - indx0[i]);
     }
     indx0[N] = k;                                                               // Cap
+    return neighborCountMax;
+}
+
+// -----------------------------------------------------------------------------
+// Parallel version of updateNeighborsList, used only in parallel mode (-P).
+// The points are split into consecutive blocks, and each block gets its own list,
+// so the threads never write to the same place. Points and shaping factors do not
+// change meanwhile. The lists are then joined in block order, which gives exactly
+// the list of the serial version, whatever the number of threads.
+// -----------------------------------------------------------------------------
+
+int GBNAdaptive::updateNeighborsListParallel() {
+    const int blocks = 64;                                                      // More blocks than threads, to balance the work
+    const Float supportSqRef = SUPPORT * SUPPORT * sigma * sigma;
+    auto blockStart = [&](int b) { return int((long long)N * b / blocks); };    // First point of block b; block b ends where b + 1 starts
+    blockNeighbors.resize(blocks);
+    #pragma omp parallel for schedule(dynamic)
+    for (int b = 0; b < blocks; b++) {
+        std::vector<int> &list = blockNeighbors[b];
+        list.clear();
+        for (int i = blockStart(b); i < blockStart(b + 1); i++) {
+            const int first = list.size();
+            for (int j = 0; j < N; j++) {
+                if (j == i) continue;
+                Float supportSq = supportSqRef * (v[i] + v[j]);
+                Float rr = distSq(p[i], p[j]);
+                if (rr < supportSq) list.push_back(j);                          // Register j as a neighbor of i.
+            }
+            indx0[i] = int(list.size()) - first;                                // Number of neighbors of i, for now
+        }
+    }
+    int k = 0;
+    int neighborCountMax(0);
+    for (int i = 0; i < N; i++) {                                               // Turn the counts into first indices
+        const int count = indx0[i];
+        indx0[i] = k;
+        k += count;
+        neighborCountMax = std::max(neighborCountMax, count);
+    }
+    indx0[N] = k;                                                               // Cap
+    if (k > (int)neighbors.size()) neighbors.resize(k);
+    #pragma omp parallel for schedule(dynamic)
+    for (int b = 0; b < blocks; b++) {                                          // Join the lists of the blocks, in order
+        std::copy(
+            blockNeighbors[b].begin(), blockNeighbors[b].end(),
+            neighbors.begin() + indx0[blockStart(b)]
+        );
+    }
     return neighborCountMax;
 }
 
