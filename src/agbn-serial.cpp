@@ -59,6 +59,7 @@ int kNeighbors = 2;                                                             
 bool kMeanOfSquares = false;                                                    // false: (mean of K distances)^2; true: mean of K squared distances
 int recordEvery = 0;                                                            // -R: record a frame every n iterations (exact states); 0 = only when a point moved more than one output pixel
 bool kNormalize = false;                                                        // -n: keep kernels at the typical size of the 1-nearest rule (K = 1)
+long long randomSeed = -1;                                                      // -s: seed of the random number generator; -1 = a different one in each run
 
 // =============================================================================
 // Utils
@@ -684,7 +685,8 @@ std::string GBNAdaptive::getParameters() {
         "K nearest = %d (%s), "
         "threads = %d, "
         "record every = %d, "
-        "kernel normalization = %s (kScale = %f), ",
+        "kernel normalization = %s (kScale = %f), "
+        "seed = %lld, ",
         sigma * 2 * sqrt(unitAreaInv),
         sigmaPixel,
         timeStep,                                                               // * unitArea / (4 * sigma * sigma),
@@ -700,7 +702,8 @@ std::string GBNAdaptive::getParameters() {
         threads,
         recordEvery,
         kNormalize ? "median v_K/v_1" : "off",
-        kScale
+        kScale,
+        randomSeed
     );
     return buffer;
 }
@@ -876,6 +879,8 @@ const char *USAGE_MESSAGE =
 " -n                    With -K: keep kernels at the typical size of the "
                        "1-nearest rule (K = 1), dividing them by the median "
                        "of v_K / v_1\n"
+" -s <seed>             Seed for the random initializations (-I 0 and 1) and -O; "
+                       "default is a different one in each run\n"
 ;
 
 
@@ -895,7 +900,7 @@ int main(int argc,char **argv) {
     int frameCount = 0;
     while (
         (opt = getopt(
-            argc, argv, "g:G:AS:t:c:l:f:W:w:H:h:F:T:M:q:Q:I:X:K:J:R:enPZOo")
+            argc, argv, "g:G:AS:t:c:l:f:W:w:H:h:F:T:M:q:Q:I:X:K:J:R:s:enPZOo")
         ) != -1
     ) {
         switch (opt) {
@@ -923,6 +928,10 @@ int main(int argc,char **argv) {
             case 'e': kMeanOfSquares = true; break;
             case 'R': recordEvery = std::max(0, atoi(optarg)); break;
             case 'n': kNormalize = true; break;
+            case 's':
+                randomSeed = strtoul(optarg, NULL, 10);
+                rnd.seed((unsigned)randomSeed);
+                break;
             case 'P': parallelMode = true; break;
             case 'J':
 #ifdef _OPENMP
